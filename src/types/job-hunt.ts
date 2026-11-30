@@ -68,6 +68,8 @@ export type Application = {
   jobDescription: string;
   createdAt: string;
   appliedAt?: string;
+  /** Quando você falou com alguém da empresa (recrutador, líder) sobre esta vaga. */
+  contactedAt?: string;
   /** Status antes de descartar, para o "Restaurar" devolver como estava. */
   dismissedFrom?: ApplicationStatus;
 };

@@ -1,16 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ExternalLink, Plus, Trash2, X } from "lucide-react";
+import { ExternalLink, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import type { Application, ApplicationStatus } from "@/types/job-hunt";
+import type { Application, ApplicationStatus, JobProfile } from "@/types/job-hunt";
 import { STATUS_LABELS } from "@/types/job-hunt";
 import { newApplicationId, saveApplications } from "@/lib/storage";
+import { needsContact } from "@/lib/recruiter-outreach";
+import { ContactRecruiter } from "@/components/contact-recruiter";
 
 type Props = {
+  profile: JobProfile;
   applications: Application[];
   onApplicationsChange: (apps: Application[]) => void;
 };
@@ -34,8 +37,9 @@ function formatDate(iso?: string): string {
   return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }).replace(".", "");
 }
 
-export function ApplicationTracker({ applications, onApplicationsChange }: Props) {
-  const [filter, setFilter] = useState<ApplicationStatus | "all">("all");
+export function ApplicationTracker({ profile, applications, onApplicationsChange }: Props) {
+  const [filter, setFilter] = useState<ApplicationStatus | "all" | "contact">("all");
+  const [contactOpen, setContactOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState({ company: "", title: "", url: "", source: "LinkedIn" });
 
@@ -49,7 +53,11 @@ export function ApplicationTracker({ applications, onApplicationsChange }: Props
 
   // Descartadas só aparecem quando você filtra por elas.
   const visible = sorted.filter((a) =>
-    filter === "all" ? a.status !== "dismissed" : a.status === filter,
+    filter === "all"
+      ? a.status !== "dismissed"
+      : filter === "contact"
+        ? needsContact(a)
+        : a.status === filter,
   );
 
   const stats = useMemo(() => {
@@ -59,6 +67,7 @@ export function ApplicationTracker({ applications, onApplicationsChange }: Props
   }, [applications]);
 
   const activeTotal = applications.length - (stats.dismissed ?? 0);
+  const toContact = applications.filter(needsContact).length;
 
   function persist(next: Application[]) {
     onApplicationsChange(next);
@@ -74,6 +83,15 @@ export function ApplicationTracker({ applications, onApplicationsChange }: Props
         return { ...a, status, appliedAt };
       }),
     );
+  }
+
+  function markContacted(id: string, contacted: boolean) {
+    persist(
+      applications.map((a) =>
+        a.id === id ? { ...a, contactedAt: contacted ? new Date().toISOString() : undefined } : a,
+      ),
+    );
+    if (contacted) setContactOpen(null);
   }
 
   function updateNotes(id: string, notes: string) {
@@ -112,7 +130,7 @@ export function ApplicationTracker({ applications, onApplicationsChange }: Props
           <p className="text-sm text-muted-foreground">
             {activeTotal === 0
               ? "Nada por aqui ainda."
-              : `${activeTotal} no funil · ${(stats.applied ?? 0) + (stats.interview ?? 0) + (stats.offer ?? 0)} em andamento`}
+              : `${activeTotal} no funil · ${(stats.applied ?? 0) + (stats.interview ?? 0) + (stats.offer ?? 0)} em andamento${toContact ? ` · ${toContact} para contatar` : ""}`}
           </p>
         </div>
         <Button
@@ -187,6 +205,15 @@ export function ApplicationTracker({ applications, onApplicationsChange }: Props
             dot={STATUS_DOT[s]}
           />
         ))}
+        {toContact > 0 && (
+          <FunnelChip
+            active={filter === "contact"}
+            onClick={() => setFilter("contact")}
+            label="Para contatar"
+            count={toContact}
+            dot="bg-sky-500"
+          />
+        )}
         {(stats.dismissed ?? 0) > 0 && (
           <FunnelChip
             active={filter === "dismissed"}
@@ -201,7 +228,11 @@ export function ApplicationTracker({ applications, onApplicationsChange }: Props
       {visible.length === 0 ? (
         <div className="rounded-2xl border border-dashed bg-card px-6 py-10 text-center">
           <p className="font-medium">
-            {filter === "all" ? "Nenhuma vaga salva ainda" : `Nenhuma vaga em "${STATUS_LABELS[filter]}"`}
+            {filter === "all"
+              ? "Nenhuma vaga salva ainda"
+              : filter === "contact"
+                ? "Você já contatou alguém em todas as vagas enviadas"
+                : `Nenhuma vaga em "${STATUS_LABELS[filter]}"`}
           </p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
             {filter === "all"
@@ -229,6 +260,7 @@ export function ApplicationTracker({ applications, onApplicationsChange }: Props
                     {a.appliedAt
                       ? ` · enviada em ${formatDate(a.appliedAt)}`
                       : ` · salva em ${formatDate(a.createdAt)}`}
+                    {a.contactedAt ? ` · contato em ${formatDate(a.contactedAt)}` : ""}
                   </p>
                 </div>
                 <Button
@@ -280,7 +312,26 @@ export function ApplicationTracker({ applications, onApplicationsChange }: Props
                   aria-label="Notas"
                   className="h-10 flex-1 text-sm"
                 />
+                {(a.status === "applied" || a.status === "interview") && (
+                  <Button
+                    type="button"
+                    variant={contactOpen === a.id ? "default" : a.contactedAt ? "ghost" : "outline"}
+                    className="h-10 shrink-0 gap-1.5"
+                    onClick={() => setContactOpen(contactOpen === a.id ? null : a.id)}
+                    aria-expanded={contactOpen === a.id}
+                  >
+                    <MessageCircle className="size-4" />
+                    {a.contactedAt ? "Contatado" : "Contatar recrutador"}
+                  </Button>
+                )}
               </div>
+              {contactOpen === a.id && (
+                <ContactRecruiter
+                  app={a}
+                  profile={profile}
+                  onMarkContacted={(c) => markContacted(a.id, c)}
+                />
+              )}
             </li>
           ))}
         </ul>
