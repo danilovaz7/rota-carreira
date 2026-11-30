@@ -269,6 +269,7 @@ export function JobHuntApp() {
 
         <TabsContent value="rastreador" className="md:mt-2">
           <ApplicationTracker
+            profile={profile}
             applications={applications}
             onApplicationsChange={setApplications}
           />
