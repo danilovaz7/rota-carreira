@@ -1,3 +1,4 @@
+import type { CompanySector } from "@/lib/jobs/company-sector";
 export type JobSource =
   | "LinkedIn"
   | "Remotive"
@@ -29,6 +30,10 @@ export type ScoredJob = UnifiedJob & {
   workplace: Workplace;
   ageDays: number | null;
   isNew: boolean;
+  /** Setor da empresa, quando dá para saber pelo nome. */
+  sector: CompanySector;
+  /** Empresa da sua lista "Empresas que você acompanha". */
+  watched: boolean;
 };
 
 export function jobMatchesSearch(job: UnifiedJob, search: string): boolean {

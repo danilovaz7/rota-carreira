@@ -1,6 +1,7 @@
 import type { JobProfile } from "@/types/job-hunt";
 import { isTechProfile } from "@/lib/profile";
 import type { ScoredJob, UnifiedJob } from "@/lib/jobs/types";
+import { sectorForJob } from "@/lib/jobs/company-sector";
 import {
   WEAK_SKILLS,
   coreWords,
@@ -37,7 +38,30 @@ const DEV_TITLE_RE =
 
 /** Só para perfis de TI: áreas que usam palavras de dev ("desenvolvimento", "suporte") mas não são dev. */
 const NON_DEV_RE =
-  /\b(desenvolvimento de (mercado|produto|negocios|novos negocios|pessoas|talentos)|desenvolvimento (organizacional|humano|comercial)|analista fiscal|\[modelo\]|vagas? testes?|account executive|sales development|business development|recruiter|recrutador|customer support|customer success|support analyst|support engineer|analista de suporte|suporte tecnico|help ?desk|service desk|marketing manager|paid media|key account|clinical data|transport planner|quality associate|quantitative trader)\b/;
+  /\b(desenvolvimento de (mercado|produto|negocios|novos negocios|pessoas|talentos)|desenvolvimento (organizacional|humano|comercial)|analista fiscal|\[modelo\]|vagas? testes?|account executive|sales development|business development|recruiter|recrutador|customer support|customer success|marketing manager|paid media|key account|clinical data|transport planner|quality associate|quantitative trader)\b/;
+
+/** Suporte e infraestrutura: só entram com "Aceito suporte / help desk" ligado. */
+const SUPPORT_RE =
+  /\b(analista de suporte|suporte tecnico|suporte de ti|suporte ti|suporte n[123]|support analyst|support engineer|help ?desk|service desk|tecnico de ti|tecnico de informatica|tecnico em informatica|analista de infraestrutura|analista de redes|field service)\b/;
+
+/**
+ * Nomes de vaga de TI em empresas fora de tecnologia. "TI" sozinho só vale junto de um cargo
+ * ("Assistente de TI", "Analista TI"), para não pegar "Gerente de Contas - TI" de vendas.
+ */
+const OTHER_SECTOR_IT_RE =
+  /\b(analista de ti|analista ti|assistente de ti|assistente ti|auxiliar de ti|analista de tecnologia|analista de sistemas|analista de sistemas erp|analista (de )?erp|analista sap|consultor sap|analista totvs|analista protheus|analista de bi|analista bi|analista de business intelligence|analista de dados|analista de informacoes|analista de power bi|power bi|power platform|rpa|analista de automacao de processos|analista de projetos de ti|analista de governanca de ti|analista de seguranca da informacao|trainee de ti|trainee ti)\b/;
+
+function isOtherSectorITTitle(title: string, support: boolean): boolean {
+  return OTHER_SECTOR_IT_RE.test(title) || (support && SUPPORT_RE.test(title));
+}
+
+/** Fontes que só têm empresa de tecnologia (páginas de carreira de tech e sites remotos). */
+const TECH_BOARD_SOURCES = new Set<UnifiedJob["source"]>([
+  "Site da empresa",
+  "Remotive",
+  "RemoteOK",
+  "Arbeitnow",
+]);
 
 /** Sinônimos leves de skills (chaves e valores já normalizados). */
 const SKILL_SYNONYMS: Record<string, string[]> = {
@@ -100,6 +124,8 @@ type ProfileTerms = {
   skills: { label: string; terms: string[]; weak: boolean }[];
   exclude: string[];
   extraCities: string[];
+  /** Empresas que você acompanha (normalizadas). */
+  watch: string[];
 };
 
 const termsCache = new WeakMap<JobProfile, ProfileTerms>();
@@ -137,6 +163,7 @@ function profileTerms(profile: JobProfile): ProfileTerms {
     skills,
     exclude: splitList(profile.excludeKeywords).map(normalizeText).filter((t) => t.length >= 2),
     extraCities: splitList(profile.extraCities).map(normalizeText).filter((t) => t.length >= 3),
+    watch: splitList(profile.watchCompanies).map(normalizeText).filter((t) => t.length >= 2),
   };
   termsCache.set(profile, result);
   return result;
@@ -194,7 +221,9 @@ export function scoreJobForProfile(
 
   const tech = isTechProfile(profile);
   const title = normalizeText(job.title);
-  if (tech && NON_DEV_RE.test(`${title} ${normalizeText(job.company)}`)) return null;
+  const company = normalizeText(job.company);
+  if (tech && NON_DEV_RE.test(`${title} ${company}`)) return null;
+  if (tech && !profile.includeSupportIT && SUPPORT_RE.test(title)) return null;
 
   const blob = normalizeText(
     `${job.title} ${job.company} ${job.description ?? ""} ${job.tags.join(" ")}`,
@@ -207,9 +236,12 @@ export function scoreJobForProfile(
   const blobSkills = terms.skills.filter((s) => s.terms.some((t) => hasTerm(blob, t)));
   const internship = isInternshipJob(job);
   const devTitle = tech && DEV_TITLE_RE.test(title);
+  const otherSectorIT =
+    tech && profile.includeOtherSectors && isOtherSectorITTitle(title, profile.includeSupportIT);
 
   const inArea =
     roleHit ||
+    otherSectorIT ||
     titleSkills.length > 0 ||
     (devTitle && (JUNIOR_RE.test(title) || internship || blobSkills.length > 0)) ||
     blobSkills.filter((s) => !s.weak).length >= 3;
@@ -249,6 +281,9 @@ export function scoreJobForProfile(
   if (roleHit) {
     score += 18;
     reasons.push("Cargo que você busca");
+  } else if (otherSectorIT) {
+    score += 14;
+    reasons.push("Cargo de TI que você aceita");
   }
   if (blobSkills.length) {
     score += Math.min(28, blobSkills.length * 7);
@@ -294,8 +329,15 @@ export function scoreJobForProfile(
   }
   if (isNew) reasons.unshift("Vaga nova");
 
+  // 6. Empresa que você acompanha: nota extra e passa mesmo abaixo do encaixe mínimo.
+  const watched = terms.watch.some((w) => hasTerm(company, w) || hasTerm(w, company));
+  if (watched) {
+    score += 15;
+    reasons.unshift("Empresa que você acompanha");
+  }
+
   score = Math.min(100, score);
-  if (score < profile.minScore) return null;
+  if (!watched && score < profile.minScore) return null;
 
   return {
     ...job,
@@ -304,6 +346,8 @@ export function scoreJobForProfile(
     workplace,
     ageDays,
     isNew,
+    sector: sectorForJob(job.company, TECH_BOARD_SOURCES.has(job.source)),
+    watched,
   };
 }
 
