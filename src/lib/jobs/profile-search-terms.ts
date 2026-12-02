@@ -312,3 +312,26 @@ export function buildInternshipSearchTerms(profile: JobProfile, max = 8): string
 
   return out;
 }
+
+/**
+ * Nomes de vaga de TI que empresas fora de tecnologia usam (porto, banco, hospital, indústria).
+ * Rodam só na Gupy, onde essas empresas mais publicam, e não contam no limite das suas buscas.
+ */
+const OTHER_SECTOR_TERMS = [
+  "analista de ti",
+  "assistente de ti",
+  "analista de sistemas",
+  "analista de tecnologia",
+  "analista de bi",
+  "analista de dados",
+  "power bi",
+  "rpa",
+  "analista erp",
+];
+
+const SUPPORT_TERMS = ["suporte de ti", "analista de suporte", "técnico de ti", "help desk"];
+
+export function buildOtherSectorTerms(profile: JobProfile): string[] {
+  if (profile.careerArea === "other" || !profile.includeOtherSectors) return [];
+  return profile.includeSupportIT ? [...OTHER_SECTOR_TERMS, ...SUPPORT_TERMS] : OTHER_SECTOR_TERMS;
+}

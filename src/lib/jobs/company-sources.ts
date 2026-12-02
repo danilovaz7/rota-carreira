@@ -1,5 +1,10 @@
 import { fetchWithTimeout } from "@/lib/jobs/fetch-with-timeout";
-import { buildCompanySiteTerms, buildInternshipSearchTerms } from "@/lib/jobs/profile-search-terms";
+import {
+  buildCompanySiteTerms,
+  buildInternshipSearchTerms,
+  buildOtherSectorTerms,
+  normalizeText,
+} from "@/lib/jobs/profile-search-terms";
 import type { JobProfile } from "@/types/job-hunt";
 import type { UnifiedJob, Workplace } from "@/lib/jobs/types";
 import { stripHtml } from "@/lib/jobs/strip-html";
@@ -262,9 +267,17 @@ export async function fetchGupyJobs(
       : GUPY_TERMS;
   const internTerms =
     includeInternships && profile ? buildInternshipSearchTerms(profile) : [];
-  const terms = includeInternships
-    ? [...new Set([...internTerms, ...profileTerms])]
-    : profileTerms;
+  const otherSectorTerms = profile ? buildOtherSectorTerms(profile) : [];
+  // Repetidos (sem acento/maiúscula) saem: "Analista de Dados" do perfil não roda duas vezes.
+  const seenTerms = new Set<string>();
+  const terms = [...(includeInternships ? internTerms : []), ...profileTerms, ...otherSectorTerms].filter(
+    (t) => {
+      const key = normalizeText(t);
+      if (seenTerms.has(key)) return false;
+      seenTerms.add(key);
+      return true;
+    },
+  );
   const offsets = includeInternships ? [0, 100, 200, 300] : [0, 100, 200];
   const cacheKey = `gupy:${includeInternships ? "i:" : ""}${terms.join("|").slice(0, 240)}`;
   return cached(cacheKey, async () => {

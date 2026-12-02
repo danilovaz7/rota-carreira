@@ -15,7 +15,9 @@ import {
   MapPin,
   RefreshCw,
   SearchX,
+  Factory,
   Sparkles,
+  Star,
   Trash2,
   Undo2,
   Wifi,
@@ -54,6 +56,14 @@ const ORIGIN_LABELS: Record<Exclude<OriginFilter, "all">, string> = {
   "remote-boards": "Sites remotos",
 };
 
+/** Setor da empresa. "Outros setores" = porto, banco, hospital, indústria… que contratam TI. */
+type SectorFilter = "all" | "tech" | "other" | "watched";
+
+function sectorOf(job: ScoredJob): "tech" | "other" | "unknown" {
+  // Respostas antigas em cache não têm `sector`.
+  return job.sector?.kind ?? "unknown";
+}
+
 function originOf(job: ScoredJob): Exclude<OriginFilter, "all"> {
   if (job.source === "LinkedIn") return "linkedin";
   if (job.source === "Gupy") return "gupy";
@@ -85,7 +95,14 @@ function describeSearch(profile: JobProfile): string {
     if (regions.length) where.push(`presencial/híbrido em ${regions.join(", ")}`);
   }
   const whereText = where.length ? where.join(" ou ") : "nenhum local marcado (ajuste no Perfil)";
-  return `Vagas ${levels} de ${profile.headline.trim() || "acordo com seu perfil"}, publicadas nos últimos ${profile.maxAgeDays} dias, ${whereText}. Encaixe mínimo de ${profile.minScore}%. Tudo isso se ajusta na aba Perfil.`;
+  const otherSectors =
+    profile.careerArea !== "other" && profile.includeOtherSectors
+      ? ` Inclui TI em empresas de outros setores (Analista de TI, Sistemas, BI, RPA${profile.includeSupportIT ? ", suporte" : ""}).`
+      : "";
+  const watch = profile.watchCompanies.trim()
+    ? ` Destaque para: ${profile.watchCompanies.trim()}.`
+    : "";
+  return `Vagas ${levels} de ${profile.headline.trim() || "acordo com seu perfil"}, publicadas nos últimos ${profile.maxAgeDays} dias, ${whereText}. Encaixe mínimo de ${profile.minScore}%.${otherSectors}${watch} Tudo isso se ajusta na aba Perfil.`;
 }
 
 function formatAge(ageDays: number | null): string {
@@ -111,7 +128,7 @@ function fitStyle(score: number) {
 }
 
 /** Motivos que já aparecem em outro lugar do card (selo "Nova", local, fonte) não se repetem. */
-const REASON_SKIP = /^(Vaga nova|Remoto|Presencial\/híbrido|Site d)/;
+const REASON_SKIP = /^(Vaga nova|Remoto|Presencial\/híbrido|Site d|Empresa que você acompanha)/;
 
 function topReasons(job: ScoredJob): string[] {
   return job.reasons.filter((r) => !REASON_SKIP.test(r)).slice(0, 3);
@@ -177,6 +194,7 @@ export function ForYouJobs({
   const [error, setError] = useState<string | null>(null);
   const [workplaceFilter, setWorkplaceFilter] = useState<WorkplaceFilter>("all");
   const [originFilter, setOriginFilter] = useState<OriginFilter>("all");
+  const [sectorFilter, setSectorFilter] = useState<SectorFilter>("all");
   const [onlyNew, setOnlyNew] = useState(false);
   const [onlyInternships, setOnlyInternships] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>("fit");
@@ -222,6 +240,8 @@ export function ForYouJobs({
         (!showDismissed || dismissedUrls.has(j.url)) &&
         (workplaceFilter === "all" || j.workplace === workplaceFilter) &&
         (originFilter === "all" || originOf(j) === originFilter) &&
+        (sectorFilter === "all" ||
+          (sectorFilter === "watched" ? Boolean(j.watched) : sectorOf(j) === sectorFilter)) &&
         (!onlyNew || j.isNew) &&
         (!onlyInternshipFilter || isInternshipJob(j)),
     );
@@ -231,7 +251,7 @@ export function ForYouJobs({
       );
     }
     return jobs;
-  }, [data, workplaceFilter, originFilter, onlyNew, onlyInternshipFilter, sortMode, isHidden, showDismissed, dismissedUrls]);
+  }, [data, workplaceFilter, originFilter, sectorFilter, onlyNew, onlyInternshipFilter, sortMode, isHidden, showDismissed, dismissedUrls]);
 
   const internshipCount = useMemo(() => {
     if (!profile.includeInternships) return 0;
@@ -248,6 +268,17 @@ export function ForYouJobs({
       counts[o] = (counts[o] ?? 0) + 1;
     }
     return counts;
+  }, [data, isHidden]);
+
+  const sectorCounts = useMemo(() => {
+    const c = { tech: 0, other: 0, watched: 0 };
+    for (const j of data?.jobs ?? []) {
+      if (isHidden(j.url)) continue;
+      const k = sectorOf(j);
+      if (k !== "unknown") c[k] += 1;
+      if (j.watched) c.watched += 1;
+    }
+    return c;
   }, [data, isHidden]);
 
   const newCount = useMemo(
@@ -514,6 +545,38 @@ export function ForYouJobs({
               ))}
           </div>
         )}
+        {data && !loading && (sectorCounts.other > 0 || sectorCounts.watched > 0) && (
+          <div className="scrollbar-none mt-2 flex items-center gap-2 overflow-x-auto">
+            <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Setor
+            </span>
+            <Chip active={sectorFilter === "all"} onClick={() => setSectorFilter("all")}>
+              Todos
+            </Chip>
+            {(
+              [
+                ["tech", "Tecnologia", null],
+                ["other", "Outros setores", Factory],
+                ["watched", "Acompanhadas", Star],
+              ] as const
+            )
+              .filter(([k]) => sectorCounts[k] > 0)
+              .map(([k, label, Icon]) => (
+                <Chip key={k} active={sectorFilter === k} onClick={() => setSectorFilter(k)}>
+                  {Icon && <Icon className="size-3.5" />}
+                  {label}
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 text-xs tabular-nums",
+                      sectorFilter === k ? "bg-white/20" : "bg-muted text-muted-foreground",
+                    )}
+                  >
+                    {sectorCounts[k]}
+                  </span>
+                </Chip>
+              ))}
+          </div>
+        )}
       </div>
 
       {error && (
@@ -635,6 +698,18 @@ export function ForYouJobs({
                         <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                           <Trash2 className="size-3" />
                           Descartada
+                        </span>
+                      )}
+                      {job.watched && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
+                          <Star className="size-3" />
+                          Acompanhada
+                        </span>
+                      )}
+                      {job.sector?.kind === "other" && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-800">
+                          <Factory className="size-3" />
+                          {job.sector.label}
                         </span>
                       )}
                       {job.isNew && (

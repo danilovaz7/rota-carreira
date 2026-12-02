@@ -184,6 +184,8 @@ export function ProfileForm({ profile, onProfileChange }: Props) {
       maxAgeDays: DEFAULT_PROFILE.maxAgeDays,
       minScore: DEFAULT_PROFILE.minScore,
       preferCompanySites: DEFAULT_PROFILE.preferCompanySites,
+      includeOtherSectors: DEFAULT_PROFILE.includeOtherSectors,
+      includeSupportIT: DEFAULT_PROFILE.includeSupportIT,
       sources: DEFAULT_PROFILE.sources,
     });
   }
@@ -512,6 +514,44 @@ export function ProfileForm({ profile, onProfileChange }: Props) {
               Marque pelo menos um lugar para procurar.
             </p>
           )}
+        </Section>
+
+        <Section
+          title="Empresas que não são de tecnologia"
+          description="Porto, banco, hospital, indústria e varejo também contratam TI, mas com outros nomes de vaga."
+        >
+          {profile.careerArea !== "other" && (
+            <>
+              <CheckRow
+                id="includeOtherSectors"
+                checked={profile.includeOtherSectors}
+                onChange={(v) => update({ includeOtherSectors: v })}
+                label="Incluir TI de outros setores"
+                hint="Busca também Analista de TI, Analista de Sistemas, BI, RPA e ERP na Gupy, sem gastar suas palavras-chave."
+              />
+              <CheckRow
+                id="includeSupportIT"
+                checked={profile.includeSupportIT}
+                onChange={(v) => update({ includeSupportIT: v })}
+                label="Aceito suporte / help desk"
+                hint="Suporte, service desk, técnico de TI e infraestrutura. Porta de entrada comum, mas vem muita vaga junto."
+              />
+            </>
+          )}
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="watchCompanies">Empresas que você acompanha</Label>
+            <Textarea
+              id="watchCompanies"
+              rows={2}
+              value={profile.watchCompanies}
+              onChange={(e) => update({ watchCompanies: e.target.value })}
+              placeholder="Santos Brasil, BTP, Rumo, Ecoporto, Unimed Santos"
+            />
+            <p className="text-xs text-muted-foreground">
+              Separadas por vírgula. As vagas delas ganham selo, nota extra, aparecem mesmo abaixo do
+              encaixe mínimo e têm filtro próprio no Para você.
+            </p>
+          </div>
         </Section>
 
         <Section title="Rotina">

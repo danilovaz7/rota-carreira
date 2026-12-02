@@ -54,6 +54,15 @@ export type JobProfile = {
   minScore: number;
   /** Dá mais pontos para vagas no site da própria empresa (Gupy, páginas de carreira). */
   preferCompanySites: boolean;
+  /**
+   * Só TI: busca também os nomes de vaga que empresas fora de tecnologia usam
+   * (Analista de TI, Analista de Sistemas, BI, RPA, ERP…). Porto, banco, hospital, indústria.
+   */
+  includeOtherSectors: boolean;
+  /** Só TI: aceita suporte, help desk e service desk (porta de entrada comum nessas empresas). */
+  includeSupportIT: boolean;
+  /** Empresas que você quer muito: as vagas delas ganham destaque e nota extra. */
+  watchCompanies: string;
   sources: JobSourceToggles;
 };
 
@@ -213,6 +222,9 @@ export const DEFAULT_PROFILE: JobProfile = {
   maxAgeDays: 21,
   minScore: 30,
   preferCompanySites: true,
+  includeOtherSectors: true,
+  includeSupportIT: false,
+  watchCompanies: "",
   sources: DEFAULT_SOURCES,
 };
 
