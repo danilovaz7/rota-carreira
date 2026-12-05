@@ -38,7 +38,34 @@ const DEV_TITLE_RE =
 
 /** Só para perfis de TI: áreas que usam palavras de dev ("desenvolvimento", "suporte") mas não são dev. */
 const NON_DEV_RE =
-  /\b(desenvolvimento de (mercado|produto|negocios|novos negocios|pessoas|talentos)|desenvolvimento (organizacional|humano|comercial)|analista fiscal|\[modelo\]|vagas? testes?|account executive|sales development|business development|recruiter|recrutador|customer support|customer success|marketing manager|paid media|key account|clinical data|transport planner|quality associate|quantitative trader)\b/;
+  /\b(desenvolvimento de (mercado|produto|negocios|novos negocios|pessoas|talentos)|desenvolvimento (organizacional|humano|comercial)|analista fiscal|\[modelo\]|vagas? testes?|account executive|sales development|business development|recruiter|recrutador|customer support|customer success|marketing manager|paid media|key account|clinical data|transport planner|quality associate|quantitative trader|programador(a)? (de )?(pcp|producao|cargas?|manutencao|cnc|corte|linha|transporte|logistica|materiais|compras|frota|torno|usinagem))\b/;
+
+/**
+ * Tecnologias que, no título, dizem que a vaga é de outra stack. Se não estão nas suas skills,
+ * a vaga perde encaixe ("Desenvolvedor Delphi" não é para quem lista React/Node).
+ * Chave = como aparece no título (normalizado); valor = nome mostrado.
+ */
+const STACK_IN_TITLE: [RegExp, string][] = [
+  [/\bjava\b(?!\s*script)/, "Java"],
+  [/\.net\b|\bdotnet\b|\bc#/, ".NET"],
+  [/\bdelphi\b/, "Delphi"],
+  [/\boracle forms\b/, "Oracle Forms"],
+  [/\bphp\b|\blaravel\b/, "PHP"],
+  [/\bpython\b/, "Python"],
+  [/\bruby\b|\brails\b/, "Ruby"],
+  [/\bgolang\b|\bgo developer\b/, "Go"],
+  [/\bangular\b/, "Angular"],
+  [/\bvue\b/, "Vue"],
+  [/\b(ios|swift)\b/, "iOS"],
+  [/\b(android|kotlin)\b/, "Android"],
+  [/\bflutter\b/, "Flutter"],
+  [/\breact native\b/, "React Native"],
+  [/\b(abap|sap)\b/, "SAP"],
+  [/\bservicenow\b/, "ServiceNow"],
+  [/\bsalesforce\b/, "Salesforce"],
+  [/\bsharepoint\b/, "SharePoint"],
+  [/\bcobol\b/, "COBOL"],
+];
 
 /** Suporte e infraestrutura: só entram com "Aceito suporte / help desk" ligado. */
 const SUPPORT_RE =
@@ -248,54 +275,89 @@ export function scoreJobForProfile(
   if (!inArea) return null;
 
   const reasons: string[] = [];
-  let score = 0;
 
-  // 2. Nível
+  /*
+   * A % mostrada é só ENCAIXE com você: nível (35) + cargo (30) + skills (25) + local (10).
+   * "Vaga nova", "site da empresa" e "empresa que você acompanha" não mexem na %:
+   * só sobem a vaga na lista (campo `rank`). Antes tudo somava junto e a mesma vaga
+   * perdia 14 pontos de um dia pro outro só por envelhecer.
+   */
+  let fit = 0;
+
+  // 2. Nível (até 35)
   const seniorTitle = isSeniorTitle(title, tech);
   if (seniorTitle) {
     // Só chega aqui com "Incluir sênior e gestão" ligado.
-    score += 22;
+    fit += 15;
     reasons.push("Sênior/gestão");
   } else if (internship) {
-    score += 28;
+    fit += 33;
     reasons.push("Estágio na sua área");
   } else if (JUNIOR_RE.test(title)) {
-    score += 30;
+    fit += 35;
     reasons.push("Júnior/trainee no título");
   } else if (MID_LEVEL_RE.test(title)) {
-    score += profile.includeSenior ? 20 : 8;
+    fit += 12;
     reasons.push("Pleno");
   } else if (JUNIOR_RE.test(blob)) {
-    score += 20;
+    fit += 28;
     reasons.push("Perfil júnior na descrição");
   } else if (!SENIOR_RE.test(blob)) {
-    score += 12;
+    fit += 22;
     reasons.push("Sem exigência sênior");
   } else if (profile.includeSenior || profile.includeMidLevel) {
-    score += 8;
+    fit += 10;
   } else {
     return null;
   }
 
-  // 3. Cargo e skills
+  // 3. Cargo (até 30)
   if (roleHit) {
-    score += 18;
+    fit += 30;
     reasons.push("Cargo que você busca");
   } else if (otherSectorIT) {
-    score += 14;
+    fit += 22;
     reasons.push("Cargo de TI que você aceita");
-  }
-  if (blobSkills.length) {
-    score += Math.min(28, blobSkills.length * 7);
-    reasons.push(`Skills: ${blobSkills.slice(0, 4).map((s) => s.label).join(", ")}`);
+  } else if (titleSkills.length) {
+    fit += 18;
+  } else if (devTitle) {
+    fit += 12;
   }
 
-  // 4. Onde
+  // 4. Skills (até 25). Skill "fraca" (Git, Excel, HTML…) vale menos: quase toda vaga cita.
+  const strongHits = blobSkills.filter((s) => !s.weak);
+  const weakHits = blobSkills.filter((s) => s.weak);
+  let skillPts = Math.min(25, strongHits.length * 7 + weakHits.length * 2);
+  // LinkedIn e alguns sites não mandam a descrição: sem texto para conferir, nota neutra.
+  const hasDescription = (job.description ?? "").trim().length >= 200 || job.tags.length >= 3;
+  if (!hasDescription && skillPts < 12) {
+    skillPts = 12;
+    reasons.push("Sem descrição para conferir skills");
+  } else if (blobSkills.length) {
+    reasons.push(`Skills: ${[...strongHits, ...weakHits].slice(0, 4).map((s) => s.label).join(", ")}`);
+  }
+  fit += skillPts;
+
+  // Stack no título que você não tem (Delphi, Java, iOS…): perde encaixe.
+  if (tech) {
+    const yours = normalizeText(profile.skills);
+    const foreign = STACK_IN_TITLE.filter(
+      ([re, label]) => re.test(title) && !re.test(yours) && !hasTerm(yours, normalizeText(label)),
+    ).map(([, label]) => label);
+    // "Java e React": se a vaga também cita uma skill sua no título, o desconto é menor.
+    if (foreign.length) {
+      fit -= titleSkills.length ? 8 : 18;
+      reasons.push(`Pede ${foreign.slice(0, 2).join(" e ")} (fora das suas skills)`);
+    }
+  }
+
+  // 5. Onde (até 10)
   const workplace = resolveWorkplace(job, blob);
   const location = normalizeText(job.location);
   if (workplace === "remote") {
     if (!profile.acceptRemote) return null;
     if (job.source !== "LinkedIn" && !REMOTE_OPEN_TO_BRAZIL_RE.test(location)) return null;
+    fit += 10;
     reasons.push("Remoto");
   } else {
     if (!profile.acceptOnsite) return null;
@@ -303,7 +365,8 @@ export function scoreJobForProfile(
     const inGreaterSP = profile.regionGreaterSP && GREATER_SP_RE.test(location);
     const extraCity = terms.extraCities.find((c) => hasTerm(location, c));
     if (!inBaixada && !inGreaterSP && !extraCity) return null;
-    score += 6;
+    // Com Baixada e Grande SP marcadas, a Baixada (mais perto) vale um pouco mais.
+    fit += inBaixada || extraCity || !profile.regionBaixada ? 10 : 8;
     reasons.push(
       inBaixada
         ? "Presencial/híbrido · Baixada Santista"
@@ -313,35 +376,37 @@ export function scoreJobForProfile(
     );
   }
 
+  // 6. Prioridade na lista (não entra na %)
+  let priority = 0;
   if (COMPANY_SITE_SOURCES.has(job.source)) {
-    score += profile.preferCompanySites ? 14 : 6;
+    priority += profile.preferCompanySites ? 6 : 2;
     reasons.push(`Site da ${job.company}`);
   }
 
-  // 5. Quão recente
   const ageDays = daysSince(job.publishedAt, now);
   if (ageDays !== null && ageDays > profile.maxAgeDays) return null;
   const isNew = Boolean(job.isNew) || (ageDays !== null && ageDays <= 2);
   if (ageDays !== null) {
-    if (ageDays <= 1) score += 14;
-    else if (ageDays <= 3) score += 9;
-    else if (ageDays <= 7) score += 4;
+    if (ageDays <= 1) priority += 8;
+    else if (ageDays <= 3) priority += 5;
+    else if (ageDays <= 7) priority += 2;
   }
   if (isNew) reasons.unshift("Vaga nova");
 
-  // 6. Empresa que você acompanha: nota extra e passa mesmo abaixo do encaixe mínimo.
+  // Empresa que você acompanha: sobe bastante e passa mesmo abaixo do encaixe mínimo.
   const watched = terms.watch.some((w) => hasTerm(company, w) || hasTerm(w, company));
   if (watched) {
-    score += 15;
+    priority += 15;
     reasons.unshift("Empresa que você acompanha");
   }
 
-  score = Math.min(100, score);
+  const score = Math.max(0, Math.min(100, fit));
   if (!watched && score < profile.minScore) return null;
 
   return {
     ...job,
     score,
+    rank: score + priority,
     reasons,
     workplace,
     ageDays,
@@ -378,7 +443,7 @@ export function rankJobsForProfile(
     const s = scoreJobForProfile(job, profile, now);
     if (s) scored.push(s);
   }
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a, b) => b.rank - a.rank || b.score - a.score);
 
   if (!profile.includeInternships) {
     return takeUnique(scored, new Set<string>(), limit);

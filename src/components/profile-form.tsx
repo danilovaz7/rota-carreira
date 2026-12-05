@@ -45,9 +45,9 @@ const PLACEHOLDERS: Record<CareerArea, { headline: string; keywords: string; ski
 };
 
 const SCORE_OPTIONS = [
-  { value: 20, label: "Mais vagas" },
-  { value: 30, label: "Equilibrado" },
-  { value: 45, label: "Só as melhores" },
+  { value: 35, label: "Mais vagas" },
+  { value: 50, label: "Equilibrado" },
+  { value: 65, label: "Só as melhores" },
 ];
 
 const SOURCE_LABELS: { key: keyof JobSourceToggles; label: string; hint: string }[] = [
@@ -480,6 +480,10 @@ export function ProfileForm({ profile, onProfileChange }: Props) {
           </div>
           <div className="space-y-2 sm:col-span-2">
             <Label>Encaixe mínimo</Label>
+            <p className="text-xs text-muted-foreground">
+              A % mede só o quanto a vaga combina com você: nível (35), cargo (30), skills (25) e
+              local (10). Vaga nova e site da empresa sobem a vaga na lista, mas não mudam a %.
+            </p>
             <OptionButtons
               value={profile.minScore}
               options={SCORE_OPTIONS.map((o) => ({ value: o.value, label: `${o.label} (${o.value}%)` }))}

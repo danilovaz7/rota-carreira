@@ -19,6 +19,17 @@ function num(value: unknown, fallback: number, min: number, max: number): number
  * Completa um perfil salvo (ou vindo da URL) com os padrões e corrige tipos.
  * Perfis antigos, sem os campos novos, continuam funcionando.
  */
+/**
+ * Em dez/2026 a % virou só encaixe (antes somava "vaga nova" e "site da empresa"), então as
+ * notas subiram e as opções mudaram de 20/30/45 para 35/50/65. Os valores antigos são
+ * convertidos; os novos nunca coincidem com os antigos, então a conversão não se repete.
+ */
+const OLD_MIN_SCORE: Record<number, number> = { 20: 35, 30: 50, 45: 65 };
+
+function migrateMinScore(v: number): number {
+  return OLD_MIN_SCORE[v] ?? v;
+}
+
 export function normalizeProfile(input: unknown): JobProfile {
   const p = (input && typeof input === "object" ? input : {}) as Partial<
     Record<keyof JobProfile, unknown>
@@ -49,7 +60,7 @@ export function normalizeProfile(input: unknown): JobProfile {
     regionGreaterSP: bool(p.regionGreaterSP, d.regionGreaterSP),
     extraCities: str(p.extraCities, d.extraCities),
     maxAgeDays: num(p.maxAgeDays, d.maxAgeDays, 1, 60),
-    minScore: num(p.minScore, d.minScore, 0, 90),
+    minScore: migrateMinScore(num(p.minScore, d.minScore, 0, 90)),
     preferCompanySites: bool(p.preferCompanySites, d.preferCompanySites),
     includeOtherSectors: bool(p.includeOtherSectors, d.includeOtherSectors),
     includeSupportIT: bool(p.includeSupportIT, d.includeSupportIT),
