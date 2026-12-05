@@ -25,7 +25,10 @@ export type UnifiedJob = {
 };
 
 export type ScoredJob = UnifiedJob & {
+  /** Encaixe com o seu perfil (0–100): nível, cargo, skills e local. */
   score: number;
+  /** Ordem na lista: encaixe + vaga nova + site da empresa + empresa acompanhada. */
+  rank: number;
   reasons: string[];
   workplace: Workplace;
   ageDays: number | null;

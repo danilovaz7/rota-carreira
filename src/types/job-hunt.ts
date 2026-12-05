@@ -220,7 +220,7 @@ export const DEFAULT_PROFILE: JobProfile = {
   regionGreaterSP: false,
   extraCities: "",
   maxAgeDays: 21,
-  minScore: 30,
+  minScore: 50,
   preferCompanySites: true,
   includeOtherSectors: true,
   includeSupportIT: false,

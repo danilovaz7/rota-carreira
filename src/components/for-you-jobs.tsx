@@ -505,7 +505,7 @@ export function ForYouJobs({
             onClick={() => setSortMode((m) => (m === "fit" ? "newest" : "fit"))}
           >
             <ArrowUpDown className="size-3.5" />
-            {sortMode === "fit" ? "Melhor encaixe" : "Mais novas"}
+            {sortMode === "fit" ? "Recomendadas" : "Mais novas"}
           </Chip>
           {hiddenSentCount > 0 && (
             <Chip active={showSent} onClick={() => setShowSent((v) => !v)}>
